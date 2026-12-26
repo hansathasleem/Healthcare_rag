@@ -1,6 +1,9 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from app.services.chatservice import process_chat_message
+from app.schema.chatschema import ChatRequest, ChatResponse
+
 from app.services.rag_service import (
     build_knowledge_base,
     answer_question
@@ -44,6 +47,25 @@ def ask_question(request: QuestionRequest):
 
     result = answer_question(
         request.question,
+        index,
+        chunks
+    )
+
+    return result
+
+
+@app.post("/chat", response_model=ChatResponse)
+def chat(request: ChatRequest):
+
+    if index is None or chunks is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Knowledge base is not available"
+        )
+
+    result = process_chat_message(
+        request.message,
+        request.session_id,
         index,
         chunks
     )

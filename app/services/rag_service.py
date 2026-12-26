@@ -1,53 +1,52 @@
-
+from app.retrieval.search import similarity_search
+from app.generation.gemini_llm import generate_answer
 from app.ingestion.pipeline import process_documents
 from app.embeddings.embedding_model import generate_embeddings
 from app.vectorstore.faiss_store import vector_database
 from app.retrieval.search import similarity_search
-from app.generation.gemini_llm import generate_answer
 
-
-# Build the healthcare knowledge base
-def build_knowledge_base():
-
-    # Load and chunk documents
-    chunks = process_documents()
-
-    if not chunks:
-        raise ValueError("No document chunks found!")
-
-    # Extract text from chunks
-    texts = [chunk["text"] for chunk in chunks]
-
-    # Generate embeddings
-    embeddings = generate_embeddings(texts)
-
-    # Create FAISS database
-    index = vector_database(embeddings)
-
-    print("Healthcare knowledge base created!")
-    print("Total chunks:", len(chunks))
-
-    return index, chunks
-
+from app.generation.gemini_llm import (
+    generate_answer,
+    rewrite_query
+)
 
 # Answer user question
-def answer_question(userquery, index, chunks):
+def answer_question(userquery, index, chunks, history=None):
 
-    # Retrieve relevant document chunks
+    # Initialize conversation history
+    if history is None:
+        history = []
+
+    # Step 1: Rewrite the question if history exists
+    if history:
+        search_query = rewrite_query(userquery, history)
+    else:
+        search_query = userquery
+
+    print("Original question:", userquery)
+    print("Search question:", search_query)
+
+    # Step 2: Retrieve relevant document chunks
     results = similarity_search(
-        userquery,
+        search_query,
         index,
         chunks,
         top_k=3
     )
+    print("\nRetrieved Results:")
 
+    for result in results:
+        print("Source:", result["source"])
+        print("Page:", result.get("page"))
+        print("Content:", result["text"])
+        print("-------------------")
     if not results:
         return {
             "answer": "NO DATA FOUND",
             "sources": []
         }
 
-    # Prepare context for Gemini
+    # Step 3: Prepare context for Gemini
     context_parts = []
 
     for result in results:
@@ -65,10 +64,16 @@ def answer_question(userquery, index, chunks):
 
     context = "\n".join(context_parts)
 
-    # Generate answer using Gemini
-    answer = generate_answer(userquery, context)
+    # Step 4: Generate answer using original question,
+    # retrieved context and conversation history
+    answer = generate_answer(
+        userquery,
+        context,
+        history,
+        search_query
+    )
 
-    # Collect source information
+    # Step 5: Collect source information
     sources = []
 
     for result in results:
@@ -83,3 +88,27 @@ def answer_question(userquery, index, chunks):
         "answer": answer,
         "sources": sources
     }
+
+# Build the healthcare knowledge base
+def build_knowledge_base():
+
+    # Step 1: Load and split healthcare documents into chunks
+    chunks = process_documents()
+
+    if not chunks:
+        raise ValueError("No document chunks found!")
+
+    # Step 2: Extract text from each chunk
+    texts = [chunk["text"] for chunk in chunks]
+
+    # Step 3: Generate embeddings
+    embeddings = generate_embeddings(texts)
+
+    # Step 4: Create FAISS vector database
+    index = vector_database(embeddings)
+
+    print("Healthcare knowledge base created!")
+    print("Total chunks:", len(chunks))
+
+    # Step 5: Return FAISS index and document chunks
+    return index, chunks
